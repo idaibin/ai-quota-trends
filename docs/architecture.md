@@ -78,7 +78,10 @@ to `input_tokens` rather than to the displayed Token value.
 2. The core starts `codex app-server --listen stdio://` using the shared resolver. A non-empty
    legacy `codexPath` override is used first when executable. Missing or non-executable overrides
    fall back to `PATH`, `PNPM_HOME` (both root and bin shim layouts), standard pnpm/local installs,
-   then Homebrew locations. Discovery runs again on reconnect without rewriting stored settings.
+   then Homebrew locations, followed by the bundled CLI in Codex.app or ChatGPT.app under
+   `~/Applications` and `/Applications`. Both the direct `Contents/Resources/codex` layout
+   and the `Contents/Resources/codex-cli` layouts are supported; no npm installation is required.
+   Discovery runs again on reconnect without rewriting stored settings.
    Settings exposes only provider status and version; the path remains internal.
 3. It sends `initialize`, then `initialized`.
 4. It reads `account/read` and `account/rateLimits/read`.
@@ -117,8 +120,8 @@ The Tauri app is the production runtime. Vite development outside Tauri uses a
 clearly labeled deterministic demo adapter so the visual reference pages can be
 reviewed in a browser; it is not a production transport fallback.
 All local Cargo checks, tests, CLI runs, and Tauri builds share `target.noindex`.
-Development and test builds retain limited debug information for useful backtraces
-without keeping full variable-level debug data for the dependency graph.
+Development and test builds retain line tables for workspace backtraces and keep
+incremental compilation enabled. Third-party dependencies generate no debug information.
 
 ## Product boundaries
 

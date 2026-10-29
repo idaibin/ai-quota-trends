@@ -122,11 +122,24 @@ pub fn resolve_codex_program(configured_path: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH");
     let home = env::var_os("HOME");
     let pnpm_home = env::var_os("PNPM_HOME");
+    let applications = home
+        .as_deref()
+        .map(Path::new)
+        .map(|home| home.join("Applications"))
+        .into_iter()
+        .chain([PathBuf::from("/Applications")])
+        .collect::<Vec<_>>();
+    let fallbacks =
+        [PathBuf::from("/opt/homebrew/bin/codex"), PathBuf::from("/usr/local/bin/codex")]
+            .into_iter()
+            .chain(bundled_codex_programs(&applications))
+            .collect::<Vec<_>>();
     resolve_codex_program_from_locations(
         configured_path,
         path.as_deref(),
         home.as_deref().map(Path::new),
         pnpm_home.as_deref().map(Path::new),
+        &fallbacks,
     )
 }
 
@@ -136,7 +149,7 @@ fn resolve_codex_program_from_env(
     path: Option<&OsStr>,
     home: Option<&Path>,
 ) -> Option<PathBuf> {
-    resolve_codex_program_from_locations(configured_path, path, home, None)
+    resolve_codex_program_from_locations(configured_path, path, home, None, &[])
 }
 
 fn resolve_codex_program_from_locations(
@@ -144,6 +157,7 @@ fn resolve_codex_program_from_locations(
     path: Option<&OsStr>,
     home: Option<&Path>,
     pnpm_home: Option<&Path>,
+    fallback_programs: &[PathBuf],
 ) -> Option<PathBuf> {
     let configured_path = configured_path.trim();
     if !configured_path.is_empty() {
@@ -179,9 +193,21 @@ fn resolve_codex_program_from_locations(
             home.join(".volta/bin/codex"),
         ]
     }));
-    candidates
-        .extend([PathBuf::from("/opt/homebrew/bin/codex"), PathBuf::from("/usr/local/bin/codex")]);
+    candidates.extend_from_slice(fallback_programs);
     candidates.into_iter().find(|candidate| is_executable(candidate))
+}
+
+fn bundled_codex_programs(applications: &[PathBuf]) -> impl Iterator<Item = PathBuf> + '_ {
+    applications.iter().flat_map(|directory| {
+        ["Codex.app", "ChatGPT.app"].into_iter().flat_map(move |app| {
+            [
+                "Contents/Resources/codex",
+                "Contents/Resources/codex-cli/bin/codex",
+                "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+            ]
+            .map(|relative| directory.join(app).join(relative))
+        })
+    })
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -225,7 +251,8 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        resolve_codex_program, resolve_codex_program_from_env, resolve_codex_program_from_locations,
+        bundled_codex_programs, resolve_codex_program, resolve_codex_program_from_env,
+        resolve_codex_program_from_locations,
     };
 
     fn write_executable(path: &Path) {
@@ -310,7 +337,8 @@ mod tests {
                     "",
                     Some(OsStr::new("")),
                     None,
-                    Some(temp.path())
+                    Some(temp.path()),
+                    &[],
                 ),
                 Some(installed)
             );
@@ -338,5 +366,53 @@ mod tests {
         assert!(resolve_codex_program("").is_none_or(|path| {
             path.file_name().and_then(|name| name.to_str()) == Some("codex")
         }));
+    }
+
+    #[test]
+    fn desktop_bundles_work_without_a_package_manager_or_shell_path() {
+        for root in ["Applications", "user/Applications"] {
+            for app in ["Codex.app", "ChatGPT.app"] {
+                for relative in [
+                    "Contents/Resources/codex",
+                    "Contents/Resources/codex-cli/bin/codex",
+                    "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                ] {
+                    let temp = tempdir().unwrap();
+                    let applications = temp.path().join(root);
+                    let installed = applications.join(app).join(relative);
+                    fs::create_dir_all(installed.parent().unwrap()).unwrap();
+                    write_executable(&installed);
+                    let fallbacks = bundled_codex_programs(&[applications]).collect::<Vec<_>>();
+                    assert_eq!(
+                        resolve_codex_program_from_locations(
+                            "~/.removed-manager/bin/codex",
+                            Some(OsStr::new("")),
+                            Some(temp.path()),
+                            None,
+                            &fallbacks,
+                        ),
+                        Some(installed),
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn invalid_bundle_entry_does_not_hide_an_executable_bundle() {
+        let temp = tempdir().unwrap();
+        let shadow = temp.path().join("Codex.app/Contents/Resources/codex");
+        fs::create_dir_all(shadow.parent().unwrap()).unwrap();
+        fs::write(&shadow, "not executable").unwrap();
+        let installed = temp.path().join("ChatGPT.app/Contents/Resources/codex-cli/bin/codex");
+        fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        write_executable(&installed);
+        let fallbacks = bundled_codex_programs(&[temp.path().to_path_buf()]).collect::<Vec<_>>();
+        assert_eq!(
+            resolve_codex_program_from_locations("", None, None, None, &fallbacks),
+            Some(installed),
+        );
+        assert_eq!(resolve_codex_program_from_locations("", None, None, None, &[shadow]), None,);
     }
 }

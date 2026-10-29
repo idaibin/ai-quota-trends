@@ -6,7 +6,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.94"
 license = "Apache-2.0"
@@ -26,6 +26,11 @@ tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-t
 tracing = "0.1"
 
 [profile.dev]
-# Preserve useful backtraces without retaining full variable-level debug data
-# for the Rust and Tauri dependency graph. The test profile inherits this.
-debug = "limited"
+# Keep backtrace locations and incremental rebuilds for workspace code.
+# The test profile inherits these settings.
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+# Third-party dependencies do not need debug information during normal development.
+debug = 0

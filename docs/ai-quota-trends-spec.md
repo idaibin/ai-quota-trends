@@ -272,6 +272,10 @@ chatgpt.com/backend-api/*
 
 认证交给 Codex CLI。
 
+自动发现支持独立安装的 CLI，以及 `~/Applications`、`/Applications` 下
+Codex.app 或 ChatGPT.app 内置的 CLI，不要求通过 npm 安装。优先使用有效的
+已有路径配置，其次检查 PATH、包管理器常见路径，最后检查应用内置路径。
+
 ---
 
 # 6. Codex App Server

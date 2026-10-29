@@ -50,6 +50,9 @@ Requirements: macOS, Codex CLI 0.144.1 or later for the currently verified wire
 shape, Rust 1.94, Node 24, and npm. `tmux` is optional for Codex-only use and is
 required to read Qoder CN or Antigravity quota screens.
 
+The collector can use the CLI bundled with Codex.app or ChatGPT.app in
+`~/Applications` or `/Applications`; a separate npm CLI installation is not required.
+
 ```bash
 just install
 just dev-gui

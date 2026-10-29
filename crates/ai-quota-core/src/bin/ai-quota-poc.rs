@@ -10,7 +10,7 @@ use std::{
 
 use ai_quota_core::{
     EvidenceRecord, ObservationStatus, build_error_record, build_evidence_record, build_report,
-    codex::AppServerClient,
+    codex::{AppServerClient, resolve_codex_program},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
@@ -184,7 +184,7 @@ fn print_record_summary(record: &EvidenceRecord, output: &Path) {
 }
 
 fn codex_cli_version() -> Option<String> {
-    let output = Command::new("codex").arg("--version").output().ok()?;
+    let output = Command::new(resolve_codex_program("")?).arg("--version").output().ok()?;
     if !output.status.success() {
         return None;
     }

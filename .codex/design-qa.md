@@ -2182,3 +2182,13 @@ final result: passed
 
 final result: installed 300-second collection verified from actual app-server
 request logs; current opened native tray visual verified
+
+## Release 0.1.2 local installation verification — 2026-10-29
+
+- Built the universal macOS app, DMG and signed updater artifacts through `just release-gui`.
+- Verified DMG integrity, bundle ID `dev.idaibin.ai-quota-trends`, version `0.1.2`, both `arm64` and `x86_64`, and strict code-signature integrity. The DMG app binary and installed release binary match SHA-256 `92a29320989852759bd5ad158e8a6200004cadb29f9c4188f92afcb869f6d6fd`.
+- Installed `/Applications/AI Quota Trends.app`; confirmed its running process and Codex app-server descendant. The local database recorded a fresh `Collector connected` event at 18:59:12 Asia/Shanghai.
+- Native window IDs observed for this installed process: `104503` and `104504`, both hidden. Computer Use app-name and exact installed-path discovery timed out; bundle-ID discovery was ambiguous because build bundles share that ID. Current visible-window and pixel acceptance remain **Not verified**; no browser screenshot was substituted.
+- `just check` and `just test` passed on version 0.1.2: 100 Rust tests and 87 frontend tests. Other-device execution and Intel runtime remain unverified.
+- The app uses ad-hoc signing. Local `spctl --assess --type execute` rejected it; Apple notarization is not verified. The updater signature is separate from Gatekeeper trust.
+- ZCode completed one fixed-snapshot review with no blocking findings; locally verified follow-ups bind demo version to package metadata and preserve line tables for first-party path dependencies in independent GUI workspaces. The final check/test/release run includes the version follow-up.

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { version as packageVersion } from "../../package.json";
 import {
   demoActivity,
   demoAlerts,
@@ -190,13 +191,13 @@ export async function resetLocalData(): Promise<DatabaseCleanupResult> {
 }
 
 export async function getAppVersion(): Promise<string> {
-  return isTauriRuntime() ? invoke<string>("get_app_version") : "0.1.1";
+  return isTauriRuntime() ? invoke<string>("get_app_version") : packageVersion;
 }
 
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
   return isTauriRuntime()
     ? invoke<UpdateCheckResult>("check_for_update")
-    : { currentVersion: "0.1.1", available: false, targetVersion: null, notes: null };
+    : { currentVersion: packageVersion, available: false, targetVersion: null, notes: null };
 }
 
 export async function installUpdate(): Promise<UpdateInstallResult> {
