@@ -246,19 +246,31 @@ pub fn run() {
                 }
             });
 
-            let show_quota = MenuItem::with_id(app, "show-quota", "显示额度", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "设置", true, Some("CmdOrCtrl+,"))?;
             let separator = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_quota, &settings, &separator, &quit])?;
+            let menu = Menu::with_items(app, &[&settings, &separator, &quit])?;
             let _tray_icon = TrayIconBuilder::with_id("ai-quota-trends-tray")
                 .icon(Image::new(include_bytes!("../icons/tray-template.rgba"), 128, 128))
                 .icon_as_template(true)
                 .title(&initial_tray_title)
                 .tooltip("AI Quota Trends")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_tray_icon_event(|tray, event| {
+                // Keep the status item free of an attached native menu so macOS
+                // cannot intercept the primary click before our window handler.
+                .on_tray_icon_event(move |tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Right,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        if let Some(window) = tray.app_handle().get_webview_window("main")
+                            && let Err(error) = window.popup_menu(&menu)
+                        {
+                            eprintln!("[AQT] tray context menu failed: {error}");
+                        }
+                        return;
+                    }
                     if let TrayIconEvent::Click {
                         rect,
                         button: MouseButton::Left,
@@ -276,15 +288,6 @@ pub fn run() {
                     }
                 })
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show-quota" => {
-                        if let Some(tray) = app.tray_by_id("ai-quota-trends-tray")
-                            && let Ok(Some(rect)) = tray.rect()
-                        {
-                            let position = rect.position.to_physical::<f64>(1.0);
-                            let size = rect.size.to_physical::<f64>(1.0);
-                            show_tray(app, position.x + size.width / 2.0, position.y + size.height);
-                        }
-                    }
                     "settings" => show_main(app, Some("settings")),
                     "quit" => app.exit(0),
                     _ => {}

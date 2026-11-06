@@ -2192,3 +2192,13 @@ request logs; current opened native tray visual verified
 - `just check` and `just test` passed on version 0.1.2: 100 Rust tests and 87 frontend tests. Other-device execution and Intel runtime remain unverified.
 - The app uses ad-hoc signing. Local `spctl --assess --type execute` rejected it; Apple notarization is not verified. The updater signature is separate from Gatekeeper trust.
 - ZCode completed one fixed-snapshot review with no blocking findings; locally verified follow-ups bind demo version to package metadata and preserve line tables for first-party path dependencies in independent GUI workspaces. The final check/test/release run includes the version follow-up.
+
+## Menu-bar click behavior — 2026-11-06
+
+- Accepted interaction: left click toggles the quota popover directly; the right-click native menu contains Settings and Quit.
+- The status icon has no attached menu. Left-button release toggles the quota window; right-button release explicitly opens the native Settings/Quit context menu through the existing main WebView window. Real native left-click testing exposed the attached-menu interception before this correction.
+- User-authorized local app update completed with `just build-gui` (debug arm64, version 0.1.2, bundle ID `dev.idaibin.ai-quota-trends`). The linker-only build signature initially failed strict verification; the bundle was ad-hoc signed with hardened runtime and then passed `codesign --verify --deep --strict` before and after installation.
+- Replaced `/Applications/AI Quota Trends.app` and restarted it. Built and installed executable SHA-256: `56c70a5032f746b5eebaf1a12d6d51aa828c71ddf025e6aa49974d2add99fe2e`.
+- Installed process PID 45371; app-server PID 45387 through parent 45380. Actual native left-button down/up at the live AX status-item bounds showed tray `CGWindowID 1387`, onscreen at (1917, 30), 338×448 points. The real window capture was read with Vision OCR and contained Codex 87%, ZCode five-hour 99% and weekly 98%, and the Token heatmap.
+- User-authorized fallback to native CGEvent clicks verified right-button down/up opens the native menu (`CGWindowID 1403`). The real operation recording shows only 设置 and 退出, separated by a divider, with no quota menu item. Recording at 6–14 seconds shows quota and 16–22 seconds shows the context menu; retained clip: `.codex/artifacts/menu-click-verification.mp4`. This verifies visible click behavior; activating Settings or Quit was not part of this pass. This is a local app update, not full release packaging.
+- Source checks: `cargo fmt --all -- --check`, `git diff --check`, `just check` and `just test` passed; 100 Rust tests and 87 frontend tests passed. These checks do not verify native mouse events.

@@ -204,7 +204,8 @@ Reduced-motion users receive no animated chart/ring entrance.
 - Tauri commands return typed DTOs; the React layer never imports storage logic.
 - Window labels are `main` and `tray`. `main` starts hidden; `tray` is frameless,
   transparent, shadowless, always on top, hidden on blur, and toggled from the tray
-  icon. The tray window is transparent to ensure `.tray-popover` rounded corners and
+  icon with a left click. A right click opens a native context menu containing
+  Settings and Quit; quota display has no intermediate menu item. The tray window is transparent to ensure `.tray-popover` rounded corners and
   glass translucency are properly rendered without exposing black or opaque corner
   artifacts. The `.tray-popover` component provides its own theme-aware frosted glass
   background (`rgba(26, 26, 30, 0.86)` with blur in dark mode, `rgba(250, 250, 252, 0.82)`
