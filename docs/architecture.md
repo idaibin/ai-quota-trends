@@ -67,6 +67,11 @@ assistant message ID before its uncached input, cache creation, cache read, and 
 Tokens are aggregated by local day and model. Unreadable Claude project directories
 are isolated so readable transcript directories continue to contribute activity;
 directory symlinks are not followed, preventing recursive traversal loops.
+Qoder desktop uses completed SQLite turn totals when available. Custom model requests
+with recorded usage supplement missing turn totals from local transcripts within the
+same history window. The collector deduplicates by provider and request identity,
+prefers SQLite totals for covered requests, and treats cache hits as part of Qoder's
+recorded input. Historical usage is rebuilt from the same read-only sources.
 
 Each daily activity record keeps completed-request `total_tokens` and locally
 observed `input_tokens` independent. The tray's visible Token total and heatmap
