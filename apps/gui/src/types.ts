@@ -130,7 +130,7 @@ export interface AppSettings {
   tokenHeatmapColor?: string | null;
 }
 
-export type ProviderId = "codex" | "zcode" | "claude" | "qoder-cn" | "antigravity";
+export type ProviderId = "codex" | "zcode" | "claude" | "qoder" | "qoder-cn" | "antigravity";
 
 export interface ProviderProbe {
   id: ProviderId;

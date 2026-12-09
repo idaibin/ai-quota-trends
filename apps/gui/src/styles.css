@@ -1562,6 +1562,7 @@ select {
 }
 .tray-quota-group-header {
   display: flex;
+  gap: 8px;
   min-width: 0;
   align-items: baseline;
 }

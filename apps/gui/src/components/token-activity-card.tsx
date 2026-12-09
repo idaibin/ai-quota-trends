@@ -41,12 +41,13 @@ export const TOKEN_MONTH_LABELS = [
   "11月",
   "12月",
 ] as const;
-const PROVIDER_ORDER = ["codex", "zcode", "claude", "qoder-cn", "antigravity"];
-const TOKEN_SUMMARY_PROVIDER_ORDER = ["codex", "zcode", "claude", "antigravity"];
+const PROVIDER_ORDER = ["codex", "zcode", "claude", "qoder", "qoder-cn", "antigravity"];
+const TOKEN_SUMMARY_PROVIDER_ORDER = ["codex", "zcode", "claude", "qoder", "antigravity"];
 const PROVIDER_NAMES: Record<string, string> = {
   codex: "Codex",
   zcode: "ZCode",
   claude: "Claude CLI",
+  qoder: "Qoder",
   "qoder-cn": "Qoder 国内版",
   antigravity: "Antigravity",
 };
@@ -197,6 +198,7 @@ export const tokenProviderTodayTotals = (
   const allowedOrder = providerOrder.filter(
     (providerId) =>
       TOKEN_SUMMARY_PROVIDER_ORDER.includes(providerId) &&
+      (providerId !== "qoder" || models.some((model) => model?.providerId === "qoder")) &&
       (!isProviderDisplaying || isProviderDisplaying(providerId)),
   );
   const providers = new Map<string, TokenTooltipProvider>(
@@ -391,6 +393,30 @@ export const formatTokenTooltip = (
   return lines.join("\n");
 };
 
+function modelHistory(models: ModelTokenActivity[]): TokenUsageHistoryDay[] {
+  const days = new Map<string, TokenUsageHistoryDay>();
+  for (const model of models) {
+    for (const usage of model.history ?? []) {
+      const previous = days.get(usage.day);
+      days.set(
+        usage.day,
+        previous
+          ? {
+              day: usage.day,
+              totalTokens: previous.totalTokens + usage.totalTokens,
+              inputTokens: previous.inputTokens + usage.inputTokens,
+              cachedInputTokens: previous.cachedInputTokens + usage.cachedInputTokens,
+              nonCachedInputTokens: previous.nonCachedInputTokens + usage.nonCachedInputTokens,
+              sessionCount: previous.sessionCount + usage.sessionCount,
+              callCount: previous.callCount + usage.callCount,
+            }
+          : usage,
+      );
+    }
+  }
+  return [...days.values()];
+}
+
 export function TokenActivityCard({
   activity,
   sectionRef,
@@ -407,7 +433,14 @@ export function TokenActivityCard({
   isProviderDisplaying?: (providerId: string) => boolean;
 }) {
   const currentDay = todayDay();
-  const cells = buildTokenHeatmap(activity?.history ?? [], currentDay);
+  const detailModels = (activity?.models ?? []).filter(
+    (model) => !isProviderDisplaying || isProviderDisplaying(model.providerId),
+  );
+  const history = isProviderDisplaying ? modelHistory(detailModels) : (activity?.history ?? []);
+  const totalToday = isProviderDisplaying
+    ? detailModels.reduce((total, model) => total + (model.today?.totalTokens ?? 0), 0)
+    : (activity?.today?.totalTokens ?? 0);
+  const cells = buildTokenHeatmap(history, currentDay);
   const maximum = Math.max(0, ...cells.map((cell) => cell.totalTokens));
   const activeDays = cells.filter((cell) => cell.totalTokens > 0);
   const rangeSummary = activeDays.length
@@ -420,7 +453,7 @@ export function TokenActivityCard({
     level: tokenHeatLevel(cell.totalTokens, maximum),
   }));
   const providerTotals = tokenProviderTodayTotals(
-    activity?.models ?? [],
+    detailModels,
     providerOrder,
     isProviderDisplaying,
   );
@@ -442,7 +475,7 @@ export function TokenActivityCard({
           <dl className="tray-token-metrics">
             <div className="tray-token-metric tray-token-metric--primary">
               <dt className="tray-token-metric-label">今日 Token 来源</dt>
-              <dd>{formatTokenCount(activity?.today?.totalTokens ?? 0)}</dd>
+              <dd>{formatTokenCount(totalToday)}</dd>
             </div>
           </dl>
           {providerTotals.length > 0 && (
@@ -482,7 +515,7 @@ export function TokenActivityCard({
               const cell = cellsByDay.get(activityDay.date);
               return cell ? (
                 <TokenActivityTooltip
-                  details={tokenTooltipDetails(cell, activity?.models ?? [], providerOrder)}
+                  details={tokenTooltipDetails(cell, detailModels, providerOrder)}
                   appearance={appearance}
                   baseColor={baseColor}
                 >
@@ -498,7 +531,7 @@ export function TokenActivityCard({
       </div>
       <ul className="tray-token-accessible-details" aria-label="每日 Token 明细">
         {activeDays.map((cell) => (
-          <li key={cell.day}>{formatTokenTooltip(cell, activity?.models ?? [], providerOrder)}</li>
+          <li key={cell.day}>{formatTokenTooltip(cell, detailModels, providerOrder)}</li>
         ))}
       </ul>
     </section>

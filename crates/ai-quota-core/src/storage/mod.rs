@@ -730,6 +730,7 @@ impl Database {
                     .unwrap_or_default()
                     .normalize_legacy_retention()
                     .normalize_legacy_poll_interval()
+                    .normalize_qoder_desktop_provider()
             })
     }
 

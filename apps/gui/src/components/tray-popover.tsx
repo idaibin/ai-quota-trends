@@ -45,6 +45,16 @@ const providerFallbacks: ProviderProbe[] = [
     supportNote: "本地 Token 明细已接入",
   },
   {
+    id: "qoder",
+    displayName: "Qoder",
+    commandName: "Qoder",
+    executablePath: null,
+    version: null,
+    status: "missing",
+    quotaCollectionSupported: false,
+    supportNote: "本地 Token 用量",
+  },
+  {
     id: "qoder-cn",
     displayName: "Qoder 国内版",
     commandName: "qoder",
@@ -65,7 +75,14 @@ const providerFallbacks: ProviderProbe[] = [
     supportNote: "正在读取本地额度",
   },
 ];
-const PROVIDER_ORDER: ProviderId[] = ["codex", "zcode", "claude", "qoder-cn", "antigravity"];
+const PROVIDER_ORDER: ProviderId[] = [
+  "codex",
+  "zcode",
+  "claude",
+  "qoder",
+  "qoder-cn",
+  "antigravity",
+];
 
 const formatCompactDuration = (totalMinutes: number) => {
   if (totalMinutes >= 24 * 60) {
@@ -170,6 +187,7 @@ export const formatRefreshDuration = (seconds: number | null) => {
 };
 
 export const formatQuotaPoolName = (providerId: string, name: string) => {
+  const source = providerId === "qoder" ? "qoder-cn" : providerId;
   const names: Record<string, string> = {
     "qoder-cn:Plan Credits": "套餐额度",
     "qoder-cn:Add-on Credits": "加购额度",
@@ -181,7 +199,7 @@ export const formatQuotaPoolName = (providerId: string, name: string) => {
     "antigravity:CLAUDE AND GPT MODELS · Weekly Limit Remaining": "Claude 与 GPT · 每周",
     "antigravity:CLAUDE AND GPT MODELS · Five Hour Limit Remaining": "Claude 与 GPT · 5小时",
   };
-  return names[`${providerId}:${name}`] ?? name;
+  return names[`${source}:${name}`] ?? name;
 };
 
 type AntigravityWindowKind = "weekly" | "five-hour" | "unknown";
@@ -301,6 +319,40 @@ const StaleQuotaBadge = ({ quota, now }: { quota: ProviderQuota; now: number }) 
 export const hasFiniteRemaining = (pool: ProviderQuota["pools"][number]) =>
   pool != null && pool.remainingPercent != null && Number.isFinite(pool.remainingPercent);
 
+function formatQoderQuotaSummary(quota: ProviderQuota | undefined) {
+  if (quota?.status !== "available") return null;
+
+  const usedPools = (quota.pools ?? []).filter(
+    (pool) => pool.used != null && Number.isFinite(pool.used) && pool.used >= 0,
+  );
+  const complete = usedPools.find(
+    (pool) =>
+      pool.total != null &&
+      Number.isFinite(pool.total) &&
+      pool.total > 0 &&
+      hasFiniteRemaining(pool),
+  );
+  const used = (complete ?? usedPools[0])?.used?.toLocaleString("zh-CN");
+  if (used == null) return null;
+
+  const cycle = quota.expiresAtEpoch;
+  const cycleDate =
+    cycle != null && Number.isFinite(cycle)
+      ? new Intl.DateTimeFormat("zh-CN", {
+          month: "long",
+          day: "numeric",
+        }).format(cycle * 1_000)
+      : null;
+  const amount = complete
+    ? `${used} / ${complete.total?.toLocaleString("zh-CN")} Credits · 余 ${formatQuotaPercent(complete.remainingPercent)}`
+    : `${used} Credits`;
+  const details = `已用 ${amount}`;
+  return {
+    text: cycleDate ? `${amount} · ${cycleDate}` : amount,
+    title: cycleDate ? `${details} · 周期至 ${cycleDate}` : details,
+  };
+}
+
 export const hasVisibleCodexQuota = (quotaWindow: QuotaWindow | undefined) =>
   quotaWindow != null && Number.isFinite(quotaWindow.usedPercent);
 
@@ -327,7 +379,7 @@ export const shouldRenderQuotaProvider = ({
   enabled: boolean;
   loading: boolean;
 }) => {
-  if (providerId === "codex") return hasVisibleCodexQuota(quotaWindow);
+  if (providerId === "codex") return enabled && hasVisibleCodexQuota(quotaWindow);
   return hasVisibleLocalQuota(providerQuota, enabled, loading);
 };
 
@@ -398,9 +450,8 @@ export function TrayPopover({
 
   const isProviderDisplaying = (providerId: string) => {
     const typedId = providerId as ProviderId;
-    const mode = settings?.providerModes?.[typedId];
-    if (mode) return mode === "collect_and_display";
-    return (settings?.enabledProviderIds ?? []).includes(typedId);
+    const mode = settings?.providerModes?.[typedId] ?? "collect_and_display";
+    return mode === "collect_and_display" && (settings?.enabledProviderIds ?? []).includes(typedId);
   };
 
   const visibleProviders = useMemo(
@@ -417,19 +468,21 @@ export function TrayPopover({
     () => new Map((providerQuotas ?? []).map((quota) => [quota.id, quota])),
     [providerQuotas],
   );
-  const visibleQuotaProviders = useMemo(
-    () =>
-      visibleProviders.filter((provider) =>
-        shouldRenderQuotaProvider({
-          providerId: provider.id,
-          quotaWindow,
-          providerQuota: quotasByProvider.get(provider.id),
-          enabled: isProviderDisplaying(provider.id),
-          loading: providerQuotasLoading,
-        }),
-      ),
-    [isProviderDisplaying, providerQuotasLoading, quotasByProvider, quotaWindow, visibleProviders],
-  );
+  const qoderQuota = quotasByProvider.get("qoder");
+  const qoderSummary = formatQoderQuotaSummary(qoderQuota);
+  const visibleUsageProviders = visibleProviders
+    .filter((provider) => isProviderDisplaying(provider.id))
+    .filter((provider) =>
+      provider.id === "qoder"
+        ? qoderSummary !== null
+        : shouldRenderQuotaProvider({
+            providerId: provider.id,
+            quotaWindow,
+            providerQuota: quotasByProvider.get(provider.id),
+            enabled: true,
+            loading: providerQuotasLoading,
+          }),
+    );
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1_000)), 60_000);
@@ -477,20 +530,39 @@ export function TrayPopover({
       if (unlistenTrayShown) unlistenTrayShown();
       disconnect();
     };
-  }, [data, now, providerQuotasLoading, quotaWindow, visibleQuotaProviders]);
+  }, [data, now, providerQuotasLoading, quotaWindow, visibleUsageProviders]);
 
   return (
     <div className="tray-popover">
       <main className="tray-content">
-        {visibleQuotaProviders.length > 0 ? (
+        {visibleUsageProviders.length > 0 ? (
           <>
-            <section ref={usageStackRef} className="tray-usage-stack" aria-label="全部工具额度">
-              {visibleQuotaProviders.flatMap((provider) => {
+            <section ref={usageStackRef} className="tray-usage-stack" aria-label="工具额度与用量">
+              {visibleUsageProviders.flatMap((provider) => {
                 const isCodex = provider.id === "codex";
                 const isAntigravity = provider.id === "antigravity";
                 const isQoder = provider.id === "qoder-cn";
                 const isZcode = provider.id === "zcode";
                 const providerQuota = quotasByProvider.get(provider.id);
+
+                if (provider.id === "qoder" && qoderQuota && qoderSummary) {
+                  return [
+                    <div
+                      key={provider.id}
+                      className="tray-quota-row"
+                      data-provider="qoder"
+                      aria-label="Qoder 额度"
+                    >
+                      <div className="tray-quota-identity">
+                        <strong>Qoder</strong>
+                        <StaleQuotaBadge quota={qoderQuota} now={now} />
+                        <span className="tray-quota-meta" title={qoderSummary.title}>
+                          {qoderSummary.text}
+                        </span>
+                      </div>
+                    </div>,
+                  ];
+                }
 
                 if (isCodex) {
                   const remainingPercent = boundedPercent(100 - (quotaWindow?.usedPercent ?? 0));

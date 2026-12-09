@@ -71,8 +71,13 @@ fn enabled_quota_probes(
     probes
         .iter()
         .filter(|probe| {
-            matches!(probe.id, ProviderId::Zcode | ProviderId::QoderCn | ProviderId::Antigravity)
-                && enabled_provider_ids.contains(&probe.id)
+            matches!(
+                probe.id,
+                ProviderId::Zcode
+                    | ProviderId::Qoder
+                    | ProviderId::QoderCn
+                    | ProviderId::Antigravity
+            ) && enabled_provider_ids.contains(&probe.id)
         })
         .cloned()
         .collect()
@@ -195,6 +200,14 @@ fn build_token_activity(database_handle: &Arc<Mutex<Database>>) -> Result<TokenA
         )
     {
         additional_models.extend(antigravity_models);
+    }
+    if enabled_provider_ids.contains(&ProviderId::Qoder)
+        && let Ok(usage) = ai_quota_core::read_qoder_model_activity(
+            &today.format("%Y-%m-%d").to_string(),
+            &(today - Duration::days(89)).format("%Y-%m-%d").to_string(),
+        )
+    {
+        additional_models.extend(usage);
     }
     token_activity
         .rebuild_from_models_with(additional_models, &today.format("%Y-%m-%d").to_string());

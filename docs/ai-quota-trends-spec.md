@@ -30,11 +30,11 @@ ai-quota-trends
 
 ## 1.1 产品定位
 
-AI Quota Trends 是一个 macOS 本地优先（Local-first）的多 AI 服务额度与 Token 使用仪表盘。当前持续采集 Codex 额度与 Token 活动，只读汇总 ZCode 与 Claude CLI 本地 Token 记录，从 ZCode 已配置的 BigModel Coding Plan 官方额度接口读取账户的 5 小时与周额度，并通过已安装 CLI 的额度界面读取 Qoder 国内版和 Antigravity 当前额度。
+AI Quota Trends 是一个 macOS 本地优先（Local-first）的多 AI 服务额度与 Token 使用仪表盘。当前持续采集 Codex 额度与 Token 活动，只读汇总 ZCode、Claude CLI、Qoder 桌面版与 Antigravity CLI 的本地 Token 记录，从 ZCode 已配置的 BigModel Coding Plan 官方额度接口读取账户的 5 小时与周额度，并通过已安装 CLI 的额度界面读取 Qoder 国内版和 Antigravity 当前额度。
 
-菜单栏标题仍固定使用 Codex 额度。左键点击菜单栏图标直接展开或收起额度弹出窗；右键菜单提供设置和退出。弹出窗一次完整展示所有已启用工具，不提供切换器；Codex 展示持久化额度窗口，ZCode 展示账户级 5 小时与周 Credit 窗口，Qoder 国内版展示套餐与 Credit，Antigravity 展示两个共享模型池。ZCode 的接口返回已使用百分比，展示层统一转换为剩余百分比，并保留积分用量与重置时间。弹出窗不展示 Codex 趋势图。
+菜单栏标题仍固定使用 Codex 额度。左键点击菜单栏图标直接展开或收起额度弹出窗；右键菜单提供设置和退出。弹出窗一次完整展示所有已启用工具，不提供切换器；Codex 展示持久化额度窗口，ZCode 展示账户级 5 小时与周 Credit 窗口，Qoder 桌面版的额度区使用单行摘要，优先显示同账号的已用与总额度、剩余百分比和可读取的周期日期。缺少有效上限时显示已用 Credits 和可读取的周期日期；积分也不可用时隐藏该额度行。Qoder 的 Token 用量保留在独立的 Token 统计区；Qoder 国内版展示套餐与 Credit，Antigravity 展示两个共享模型池。ZCode 的接口返回已使用百分比，展示层统一转换为剩余百分比，并保留积分用量与重置时间。弹出窗不展示 Codex 趋势图。
 
-Token 热力图汇总 Codex 与可验证的本地工具记录。ZCode 使用其每个已完成请求记录的 `computed_total_tokens`，与 ZCode 自身的 `totalTokens` 口径一致，包含缓存读取 Token；缓存与非缓存输入仍保留为诊断拆分。设置中可选择 Token 热力图主色，预览深浅主题并应用或恢复默认；保存失败时保留选择并提示重试。颜色保存在本机，保存成功后同步到菜单栏热力图并应用于深浅主题，无需等待额度刷新。每日悬停仅显示日期与 provider subtotal，不重复当天总量，也不展示 model 子行；可见 provider subtotal 与当天总量对账。
+Token 热力图汇总 Codex 与可验证的本地工具记录。ZCode 使用其每个已完成请求记录的 `computed_total_tokens`，与 ZCode 自身的 `totalTokens` 口径一致，包含缓存读取 Token；缓存与非缓存输入仍保留为诊断拆分。设置中可选择 Token 热力图主色，预览深浅主题并应用或恢复默认；保存失败时保留选择并提示重试。颜色保存在本机，保存成功后同步到菜单栏热力图并应用于深浅主题，无需等待额度刷新。每日悬停仅显示日期与 provider subtotal，不重复当天总量，也不展示 model 子行；上方工具、今日总量、热力图及日期明细遵循同一显示开关。仅采集的来源留在采集链路，浮窗可见来源小计与当天总量一致。
 
 核心目标：
 

@@ -38,6 +38,7 @@ const DEFAULT_PROVIDER_ORDER: ProviderId[] = [
   "codex",
   "zcode",
   "claude",
+  "qoder",
   "qoder-cn",
   "antigravity",
 ];

@@ -13,12 +13,14 @@ until this gate passes. See `feasibility-poc.md`.
 AI Quota Trends is a multi-provider quota and Token usage Client/Tauri repository.
 
 The provider catalog is deliberately fixed. Codex owns the persistent quota collector.
-ZCode, Claude CLI, and Antigravity CLI contribute read-only model-level Token activity
+ZCode, Claude CLI, Qoder desktop, and Antigravity CLI contribute read-only model-level Token activity
 from local usage metadata. ZCode additionally reads its configured BigModel Coding Plan
 account quota from the same official `/api/monitor/usage/quota/limit` endpoint used by the
 installed ZCode desktop client. The API key and base URL are read from ZCode's own provider
 configuration only for that bounded request; credentials are never returned to the frontend,
-logged, or persisted by this app. Qoder CN and Antigravity expose their account quota through their
+logged, or persisted by this app. Qoder desktop reads account Credits through the SDK bundled with
+the installed desktop app, using its existing local Qoder CLI login and a bounded usage query
+with no Agent turn. The query returns account quota fields only. Qoder CN and Antigravity expose their account quota through their
 installed CLI usage screens; the app reads those screens on demand through a bounded PTY
 and does not read provider credentials, send model prompts, or persist those observations
 as trend snapshots. Antigravity Token collection separately reads only the model, usage,

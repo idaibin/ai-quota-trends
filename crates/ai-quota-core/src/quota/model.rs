@@ -154,6 +154,27 @@ impl AppSettings {
         result
     }
 
+    pub(crate) fn normalize_qoder_desktop_provider(mut self) -> Self {
+        if !self.provider_order.contains(&ProviderId::Qoder) {
+            if self.provider_order.is_empty() {
+                self.provider_order = default_provider_order();
+            } else {
+                let next = self
+                    .provider_order
+                    .iter()
+                    .position(|id| *id == ProviderId::QoderCn)
+                    .unwrap_or(self.provider_order.len());
+                self.provider_order.insert(next, ProviderId::Qoder);
+            }
+            if !self.provider_modes.contains_key(&ProviderId::Qoder)
+                && !self.enabled_provider_ids.contains(&ProviderId::Qoder)
+            {
+                self.enabled_provider_ids.push(ProviderId::Qoder);
+            }
+        }
+        self
+    }
+
     pub fn normalize_legacy_retention(mut self) -> Self {
         if !matches!(self.retention_days, 0 | 7 | 14 | 30 | 90) {
             self.retention_days = 0;
@@ -268,6 +289,17 @@ mod tests {
     }
 
     #[test]
+    fn empty_legacy_provider_order_keeps_the_full_catalog_after_qoder_is_added() {
+        let mut settings = AppSettings::default();
+        settings.provider_order.clear();
+        settings.provider_modes.remove(&ProviderId::Qoder);
+        settings.enabled_provider_ids.retain(|id| *id != ProviderId::Qoder);
+        let normalized = settings.normalize_qoder_desktop_provider();
+        assert_eq!(normalized.provider_order, super::default_provider_order());
+        assert!(normalized.is_provider_displaying(ProviderId::Qoder));
+    }
+
+    #[test]
     fn default_settings_are_valid() {
         let settings = AppSettings::default();
         assert_eq!(settings.poll_interval_seconds, 300);
@@ -286,7 +318,7 @@ mod tests {
         .unwrap();
         assert_eq!(settings.codex_path, "~/.volta/bin/codex");
         assert_eq!(settings.codex_path_override(), Some("~/.volta/bin/codex"));
-        assert_eq!(settings.enabled_provider_ids.len(), 5);
+        assert_eq!(settings.enabled_provider_ids.len(), 6);
         assert!(settings.enabled_provider_ids.contains(&ProviderId::Claude));
         assert_eq!(settings.tray_history_hours, 24);
         let serialized = serde_json::to_string(&settings).unwrap();
@@ -390,6 +422,7 @@ mod tests {
                 ProviderId::Codex,
                 ProviderId::Zcode,
                 ProviderId::Claude,
+                ProviderId::Qoder,
             ]
         );
     }

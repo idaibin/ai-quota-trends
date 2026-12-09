@@ -66,9 +66,12 @@ CLI Token usage is likewise not copied into this database: the app opens each lo
 `~/.gemini/antigravity-cli/conversations/*.db` file read-only and decodes only the
 model, timestamp, response ID, and Token buckets from `gen_metadata` protobuf
 blobs. `GEMINI_CLI_HOME` is honored when configured. Duplicate response IDs are
-counted once, and no conversation text or provider credential is read. Qoder CN
-does not contribute model Token rows until a stable local usage contract is
-verified.
+counted once, and no conversation text or provider credential is read. Qoder desktop uses the reported request-set totals in its local `main.sqlite`.
+Positive increments are counted by local completion date, with repeats collapsed
+within each session and request set. The model key comes from the corresponding
+desktop session transcript metadata during that turn. Missing or mixed models
+are grouped under 未归类. Malformed rows are skipped and readable rows are retained.
+The source provides total Tokens.
 If retained aggregate Codex rows can no longer be attributed because their source
 JSONL is unavailable, the positive daily difference is surfaced as `Codex · 未归类`
 instead of dropping the historical total or inventing a model name.

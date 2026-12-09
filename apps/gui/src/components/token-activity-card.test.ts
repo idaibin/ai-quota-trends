@@ -503,4 +503,31 @@ describe("token activity heatmap", () => {
     expect(reorderedTotals.map((p) => p.providerId)).toEqual(["antigravity", "codex", "zcode"]);
     expect(reorderedTotals.map((p) => p.tokens)).toEqual([20, 100, 50]);
   });
+  it("shows one Qoder total for the selected day across models", () => {
+    const day = "2026-12-08";
+    const usage = {
+      totalTokens: 120,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      nonCachedInputTokens: 0,
+      sessionCount: 1,
+      callCount: 1,
+    };
+    const first = {
+      providerId: "qoder",
+      modelId: "smodel",
+      displayName: "Qoder 桌面版 · smodel",
+      today: usage,
+      history: [{ day, ...usage }],
+    };
+    const second = {
+      ...first,
+      modelId: "qmodel_latest",
+      displayName: "Qoder 桌面版 · qmodel_latest",
+    };
+    const cell = { day, ...usage, dayOfWeek: 2, weekIndex: 0 };
+    const qoderTotal = { providerId: "qoder", name: "Qoder", tokens: 240 };
+    expect(tokenTooltipDetails(cell, [first, second]).providers).toEqual([qoderTotal]);
+    expect(tokenProviderTodayTotals([first, second])).toContainEqual(qoderTotal);
+  });
 });

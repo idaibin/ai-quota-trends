@@ -2,6 +2,7 @@ pub mod codex;
 pub mod collector;
 pub mod feasibility;
 pub mod providers;
+mod qoder_usage;
 pub mod quota;
 pub mod storage;
 pub mod token_usage;
@@ -18,6 +19,7 @@ pub use providers::{
     read_antigravity_model_activity, read_claude_model_activity, read_provider_quotas,
     read_zcode_model_activity,
 };
+pub use qoder_usage::read_qoder_model_activity;
 pub use quota::{
     AlertRecord, AlertSeverity, AlertStatus, AlertType, AppSettings, Pace, PaceStatus,
     QuotaSnapshot, QuotaWindow, TrendPoint, UsageSpeeds, calculate_consumed, calculate_pace,

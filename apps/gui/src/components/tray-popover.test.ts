@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { demoDashboard, demoSettings } from "../data/demo-data";
-import type { ProviderId } from "../types";
+import type { DashboardData, ProviderId, ProviderQuota } from "../types";
 import {
   TrayPopover,
   TRAY_INITIAL_HEIGHT,
@@ -751,5 +751,126 @@ describe("tray quota overview", () => {
     expect(markup).not.toContain("<dt>ZCode</dt>");
     // Codex should still be present
     expect(markup).toContain("<dt>Codex</dt>");
+  });
+  it("shows one Qoder quota row only when credits exist and keeps Token usage in the heatmap", () => {
+    const usage = {
+      totalTokens: 7_472_000,
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      nonCachedInputTokens: 0,
+      callCount: 1,
+      sessionCount: 1,
+    };
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const day = { ...usage, day: date };
+    const data: DashboardData = {
+      ...demoDashboard,
+      tokenActivity: {
+        today: usage,
+        history: [day],
+        models: [
+          {
+            providerId: "qoder",
+            modelId: "smodel",
+            displayName: "Qoder",
+            today: usage,
+            history: [day],
+          },
+        ],
+        lastScannedAt: null,
+      },
+    };
+    const render = (
+      mode: "collect_and_display" | "collect_only" | "disabled",
+      dashboard = data,
+      providerQuotas: ProviderQuota[] = [],
+    ) =>
+      renderToStaticMarkup(
+        createElement(TrayPopover, {
+          data: dashboard,
+          settings: {
+            ...demoSettings,
+            providerOrder: ["codex", "qoder"],
+            enabledProviderIds: mode === "disabled" ? ["codex"] : ["codex", "qoder"],
+            providerModes: { codex: "collect_only", qoder: mode },
+          },
+          providerQuotas,
+          providers: [],
+        }),
+      );
+
+    const shown = render("collect_and_display");
+    expect(shown).not.toContain('data-provider="qoder"');
+    expect(shown).not.toContain("额度暂不可用");
+    expect(shown).toContain("<dt>Qoder</dt>");
+    expect(shown).toContain("747.2万");
+    expect(shown).not.toContain('aria-label="Codex 额度"');
+    expect(shown).toContain("最近90天有 1 天记录 Token 活动");
+
+    const quota: ProviderQuota = {
+      id: "qoder",
+      displayName: "Qoder",
+      status: "available",
+      plan: null,
+      expiresAtRaw: null,
+      expiresAtEpoch: new Date(2026, 11, 21, 12).getTime() / 1_000,
+      pools: [
+        {
+          name: "Plan Credits",
+          models: [],
+          used: 25,
+          total: 100,
+          remainingPercent: 75,
+          refreshAfterSeconds: null,
+          refreshRaw: null,
+        },
+      ],
+      message: null,
+    };
+    expect(render("collect_and_display", data, [quota])).toContain(
+      ">25 / 100 Credits · 余 75% · 12月21日</span>",
+    );
+    const creditsOnly = {
+      ...quota,
+      pools: [
+        {
+          ...quota.pools[0],
+          name: "Org Resource Package",
+          used: 12_345,
+          total: null,
+          remainingPercent: null,
+        },
+      ],
+    };
+    const creditsMarkup = render("collect_and_display", data, [creditsOnly]);
+    expect(creditsMarkup).toContain('data-provider="qoder" aria-label="Qoder 额度"');
+    expect(creditsMarkup).toMatch(
+      /<strong>Qoder<\/strong><span[^>]*>12,345 Credits · 12月21日<\/span>/,
+    );
+    expect(creditsMarkup).toContain('title="已用 12,345 Credits · 周期至 12月21日"');
+    expect(creditsMarkup).not.toContain("组织资源包");
+    expect(creditsMarkup).not.toContain("今日 747.2万 Token");
+    expect(
+      render("collect_and_display", data, [{ ...creditsOnly, expiresAtEpoch: null }]),
+    ).toContain(">12,345 Credits</span>");
+    expect(creditsMarkup).not.toContain('role="progressbar"');
+    const completeMarkup = render("collect_and_display", data, [
+      { ...quota, pools: [...quota.pools, ...creditsOnly.pools] },
+    ]);
+    expect(completeMarkup).toContain("25 / 100 Credits");
+    expect(completeMarkup).not.toContain("已用 12,345 Credits");
+    for (const mode of ["collect_only", "disabled"] as const) {
+      const hidden = render(mode, data, [creditsOnly]);
+      expect(hidden).not.toContain('data-provider="qoder"');
+      expect(hidden).not.toContain("747.2万");
+      expect(hidden).toContain("最近90天暂无 Token 活动记录");
+    }
+    expect(render("collect_and_display", data, [{ ...quota, id: "qoder-cn" }])).not.toContain(
+      "75%",
+    );
+    expect(render("collect_and_display", data, [{ ...quota, status: "error" }])).not.toContain(
+      "75%",
+    );
   });
 });

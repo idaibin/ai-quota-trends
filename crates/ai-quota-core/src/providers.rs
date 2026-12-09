@@ -26,6 +26,7 @@ pub enum ProviderId {
     Codex,
     Zcode,
     Claude,
+    Qoder,
     QoderCn,
     Antigravity,
 }
@@ -35,6 +36,7 @@ pub fn default_enabled_provider_ids() -> Vec<ProviderId> {
         ProviderId::Codex,
         ProviderId::Zcode,
         ProviderId::Claude,
+        ProviderId::Qoder,
         ProviderId::QoderCn,
         ProviderId::Antigravity,
     ]
@@ -112,7 +114,7 @@ struct ProviderDescriptor {
     support_note: &'static str,
 }
 
-const PROVIDERS: [ProviderDescriptor; 5] = [
+const PROVIDERS: [ProviderDescriptor; 6] = [
     ProviderDescriptor {
         id: ProviderId::Codex,
         display_name: "Codex",
@@ -146,6 +148,15 @@ const PROVIDERS: [ProviderDescriptor; 5] = [
         support_note: "已接入本地模型 Token 明细",
     },
     ProviderDescriptor {
+        id: ProviderId::Qoder,
+        display_name: "Qoder 桌面版",
+        command_name: "Qoder",
+        home_candidates: &[],
+        version_args: &[],
+        quota_collection_supported: true,
+        support_note: "只读汇总本地请求 Token",
+    },
+    ProviderDescriptor {
         id: ProviderId::QoderCn,
         display_name: "Qoder 国内版",
         command_name: "qoder",
@@ -176,6 +187,31 @@ pub fn probe_providers_with_codex_path(configured_codex_path: &str) -> Vec<Provi
     PROVIDERS
         .iter()
         .map(|descriptor| {
+            if descriptor.id == ProviderId::Qoder {
+                let runtime = qoder_desktop_runtime();
+                let available = runtime.is_some()
+                    || env::var_os("HOME").is_some_and(|home| {
+                        crate::qoder_usage::desktop_database_path(Path::new(&home)).is_file()
+                    });
+                return ProviderProbe {
+                    id: descriptor.id,
+                    display_name: descriptor.display_name,
+                    command_name: descriptor.command_name,
+                    executable_path: None,
+                    version: None,
+                    status: if available {
+                        ProviderProbeStatus::Available
+                    } else {
+                        ProviderProbeStatus::Missing
+                    },
+                    quota_collection_supported: runtime.is_some(),
+                    support_note: if runtime.is_some() {
+                        "已接入账户额度与本地 Token 用量"
+                    } else {
+                        descriptor.support_note
+                    },
+                };
+            }
             let executable = if descriptor.id == ProviderId::Codex {
                 resolve_codex_program(configured_codex_path)
             } else {
@@ -219,7 +255,10 @@ fn provider_capability(
                 match descriptor.id {
                     ProviderId::QoderCn => "额度采集需要本机 tmux；当前仅识别 Qoder CLI",
                     ProviderId::Antigravity => "额度采集需要本机 tmux；当前仅识别 Antigravity CLI",
-                    ProviderId::Codex | ProviderId::Zcode | ProviderId::Claude => unreachable!(),
+                    ProviderId::Codex
+                    | ProviderId::Zcode
+                    | ProviderId::Claude
+                    | ProviderId::Qoder => unreachable!(),
                 },
             );
         }
@@ -232,11 +271,12 @@ fn provider_capability(
 /// interactive command. The command is run in an isolated tmux session so Qoder
 /// and Antigravity receive a real terminal, while the reader stays bounded and
 /// never sends a model prompt. Each provider is read on its own thread so one
-/// slow CLI screen cannot delay the others.
+/// slow CLI screen cannot delay the others. Qoder desktop uses its bundled SDK.
 pub fn read_provider_quotas(probes: &[ProviderProbe]) -> Vec<ProviderQuota> {
     fn read_one(probe: &ProviderProbe) -> Option<ProviderQuota> {
         match probe.id {
             ProviderId::Zcode => Some(read_zcode_quota(probe)),
+            ProviderId::Qoder => Some(read_qoder_desktop_quota()),
             ProviderId::QoderCn => Some(read_qoder_quota(probe)),
             ProviderId::Antigravity => Some(read_antigravity_quota(probe)),
             ProviderId::Codex | ProviderId::Claude => None,
@@ -390,6 +430,90 @@ fn parse_zcode_quota_response(response: &str, now_epoch_seconds: u64) -> Result<
         pools,
         message: None,
     })
+}
+
+fn qoder_desktop_runtime() -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let home = PathBuf::from(env::var_os("HOME")?);
+    let cli = home.join(".qoder/entry/qoder");
+    if !cli.is_file() {
+        return None;
+    }
+    [PathBuf::from("/Applications"), home.join("Applications")].into_iter().find_map(|path| {
+        let bundle = path.join("Qoder.app/Contents");
+        let executable = bundle.join("MacOS/Qoder");
+        let archive = bundle.join("Resources/app.asar");
+        (executable.is_file() && archive.is_file()).then(|| (executable, archive, cli.clone()))
+    })
+}
+
+fn read_qoder_desktop_quota() -> ProviderQuota {
+    let Some((executable, archive, cli)) = qoder_desktop_runtime() else {
+        return unavailable_quota(ProviderId::Qoder, "Qoder", "本地 Qoder 额度查询不可用");
+    };
+    let query = || -> Result<ProviderQuota> {
+        let child = spawn_provider_command(&executable)
+            .env("ELECTRON_RUN_AS_NODE", "1")
+            .env_remove("NODE_OPTIONS")
+            .env_remove("NODE_PATH")
+            .env_remove("ELECTRON_NO_ASAR")
+            .current_dir(env::temp_dir())
+            .arg("-e")
+            .arg(include_str!("qoder_account_usage.cjs"))
+            .arg("--")
+            .arg(archive)
+            .arg(cli)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let output = wait_for_provider_child(child, Duration::from_secs(14))
+            .context("Qoder quota query timed out")?;
+        anyhow::ensure!(output.status.success(), "Qoder quota query failed");
+        Ok(parse_qoder_desktop_quota(serde_json::from_slice(&output.stdout)?))
+    };
+    query().unwrap_or_else(|_| unavailable_quota(ProviderId::Qoder, "Qoder", "暂未读取到账户额度"))
+}
+
+fn parse_qoder_desktop_quota(usage: serde_json::Value) -> ProviderQuota {
+    let names = ["Plan Credits", "Add-on Credits", "Org Resource Package"];
+    let pools = usage["pools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .zip(names)
+        .filter_map(|(bucket, name)| {
+            let used = bucket["used"].as_u64()?;
+            let total = bucket["total"].as_u64().filter(|total| *total > 0);
+            Some(ProviderQuotaPool {
+                name: name.to_owned(),
+                models: Vec::new(),
+                used: Some(used),
+                total,
+                remaining_percent: total
+                    .map(|total| 100.0 * total.saturating_sub(used) as f64 / total as f64),
+                refresh_after_seconds: None,
+                refresh_raw: None,
+            })
+        })
+        .collect::<Vec<_>>();
+    if pools.is_empty() {
+        return unavailable_quota(ProviderId::Qoder, "Qoder", "暂未读取到账户额度");
+    }
+    let expires_at_epoch = usage["expiresAt"]
+        .as_i64()
+        .map(|millis| millis / 1_000)
+        .filter(|epoch| (946_684_800..4_102_444_800).contains(epoch));
+    ProviderQuota {
+        id: ProviderId::Qoder,
+        display_name: "Qoder".to_owned(),
+        status: ProviderQuotaStatus::Available,
+        fetched_at_epoch: current_epoch_seconds(),
+        plan: None,
+        expires_at_raw: None,
+        expires_at_epoch,
+        pools,
+        message: None,
+    }
 }
 
 fn read_qoder_quota(probe: &ProviderProbe) -> ProviderQuota {
@@ -1599,29 +1723,14 @@ const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const VERSION_PROBE_POLL: Duration = Duration::from_millis(10);
 
 fn read_version(path: &Path, args: &[&str]) -> Option<String> {
-    let mut child = spawn_provider_command(path)
+    let child = spawn_provider_command(path)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
-    let deadline = Instant::now() + VERSION_PROBE_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() >= deadline => {
-                stop_child(&mut child);
-                return None;
-            }
-            Ok(None) => thread::sleep(VERSION_PROBE_POLL),
-            Err(_) => {
-                stop_child(&mut child);
-                return None;
-            }
-        }
-    }
-    let output = child.wait_with_output().ok()?;
+    let output = wait_for_provider_child(child, VERSION_PROBE_TIMEOUT)?;
     if !output.status.success() {
         return None;
     }
@@ -1633,6 +1742,20 @@ fn read_version(path: &Path, args: &[&str]) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+fn wait_for_provider_child(mut child: Child, timeout: Duration) -> Option<std::process::Output> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(None) if Instant::now() < deadline => thread::sleep(VERSION_PROBE_POLL),
+            _ => {
+                stop_child(&mut child);
+                return None;
+            }
+        }
+    }
+}
+
 fn stop_child(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
@@ -1642,8 +1765,9 @@ fn stop_child(child: &mut Child) {
 mod tests {
     use super::{
         PROVIDERS, ProviderId, ProviderProbeStatus, ProviderQuotaStatus, VERSION_PROBE_TIMEOUT,
-        parse_antigravity_quota, parse_qoder_quota, parse_zcode_quota_response,
-        probe_providers_with_codex_path, provider_capability, zcode_quota_endpoint,
+        parse_antigravity_quota, parse_qoder_desktop_quota, parse_qoder_quota,
+        parse_zcode_quota_response, probe_providers_with_codex_path, provider_capability,
+        zcode_quota_endpoint,
     };
     use std::{
         fs,
@@ -1655,13 +1779,31 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn registry_contains_the_five_supported_tools() {
+    fn qoder_desktop_keeps_used_credits_without_turning_a_missing_cap_into_a_percent() {
+        let quota = parse_qoder_desktop_quota(serde_json::json!({
+            "expiresAt": 1797782400000_i64,
+            "pools": [{"used": 0, "total": 100}, null, {"used": 12345, "total": -1}]
+        }));
+        assert_eq!(quota.id, ProviderId::Qoder);
+        assert_eq!(quota.status, ProviderQuotaStatus::Available);
+        assert_eq!(quota.expires_at_epoch, Some(1797782400));
+        assert_eq!(quota.pools[0].remaining_percent, Some(100.0));
+        assert_eq!(quota.pools[1].used, Some(12345));
+        assert_eq!(quota.pools[1].total, None);
+        assert_eq!(quota.pools[1].remaining_percent, None);
+        let quota = parse_qoder_desktop_quota(serde_json::json!({"pools": [null, {}, null]}));
+        assert_eq!(quota.status, ProviderQuotaStatus::Unavailable);
+    }
+
+    #[test]
+    fn registry_contains_the_supported_tools() {
         assert_eq!(
             PROVIDERS.map(|provider| provider.id),
             [
                 ProviderId::Codex,
                 ProviderId::Zcode,
                 ProviderId::Claude,
+                ProviderId::Qoder,
                 ProviderId::QoderCn,
                 ProviderId::Antigravity,
             ]
@@ -1669,7 +1811,8 @@ mod tests {
         assert!(PROVIDERS[0].quota_collection_supported);
         assert!(PROVIDERS[1].quota_collection_supported);
         assert!(!PROVIDERS[2].quota_collection_supported);
-        assert!(PROVIDERS[3..].iter().all(|provider| provider.quota_collection_supported));
+        assert!(PROVIDERS[3].quota_collection_supported);
+        assert!(PROVIDERS[4..].iter().all(|provider| provider.quota_collection_supported));
     }
 
     #[test]
